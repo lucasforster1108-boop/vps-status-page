@@ -1,6 +1,6 @@
 # vps-status-page
 
-English | [简体中文](README_zh.md)
+English | [简体中文](README_zh.md) | [繁體中文](README_zh-TW.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
 A status page for my VPS fleet: one static page plus a collector script that runs every minute. Each machine gets a card — up or down, CPU load, memory, disk, monthly traffic, uptime — plus optional TCP probes for services I care about, and optional power buttons (start/stop/reboot) if you are brave.
 

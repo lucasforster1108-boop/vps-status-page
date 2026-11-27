@@ -1,6 +1,6 @@
 # vps-status-page
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [繁體中文](README_zh-TW.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
 一个极简的多机 VPS 状态页：一张静态网页 + 一个每分钟跑一次的采集脚本，
 一眼看全你所有服务器的在线状态、CPU 负载、内存、磁盘、当月流量和关键服务存活。
