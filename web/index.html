@@ -58,6 +58,8 @@ const PAGE_CONFIG = {
 };
 const ACTION_LABELS = { start: '▶ 开机', stop: '■ 关机', reset: '⟳ 重启', reboot: '⟳ 重启' };
 const ACTION_CLASS = { start: 'b-start', stop: 'b-stop', reset: 'b-reset', reboot: 'b-reboot' };
+// status.json 里的字符串（机器名、state_cmd 输出等）拼进 innerHTML 前先转义，避免引号/尖括号把结构弄坏
+function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function bar(pct){
 const n = parseInt(pct) || 0;
 const cls = n>=90 ? 'hot' : (n>=70 ? 'warm' : '');
@@ -72,25 +74,25 @@ document.getElementById('updated').textContent = '更新于 ' + d.updated + ' (�
 let h = '';
 for(const s of d.servers){
 const good = s.state === 'RUNNING' && s.reach;
-h += '<div class=card><h2>' + s.name + ' <span class="dot ' + (good ? 'ok' : 'bad') + '"></span></h2>' +
-'<div class=ip>' + s.ip + ' · ' + s.loc + '</div>' +
-'<div class=role>' + (s.role || '') + '</div>';
+h += '<div class=card><h2>' + esc(s.name) + ' <span class="dot ' + (good ? 'ok' : 'bad') + '"></span></h2>' +
+'<div class=ip>' + esc(s.ip) + ' · ' + esc(s.loc) + '</div>' +
+'<div class=role>' + esc(s.role || '') + '</div>';
 if(s.cpu_load !== undefined){
-h += '<div class=row><span class=lbl>CPU 负载</span><span>' + s.cpu_load + '</span></div>';
+h += '<div class=row><span class=lbl>CPU 负载</span><span>' + esc(s.cpu_load) + '</span></div>';
 const memUsedPct = s.mem_pct || 0;
-h += '<div class=row><span class=lbl>内存</span><span>已用 ' + s.mem_used + ' / 总 ' + s.mem_total + '</span></div>' + bar(memUsedPct);
+h += '<div class=row><span class=lbl>内存</span><span>已用 ' + esc(s.mem_used) + ' / 总 ' + esc(s.mem_total) + '</span></div>' + bar(memUsedPct);
 const dp = parseInt(s.disk_pct) || 0;
-h += '<div class=row><span class=lbl>磁盘</span><span>已用 ' + s.disk_used + ' / 总 ' + s.disk_total + '</span></div>' + bar(dp);
+h += '<div class=row><span class=lbl>磁盘</span><span>已用 ' + esc(s.disk_used) + ' / 总 ' + esc(s.disk_total) + '</span></div>' + bar(dp);
 if(s.traf_tx_s !== undefined){
-h += '<div class=row><span class=lbl>本月流量</span><span>已用 ' + s.traf_tx_s + ' / 总 ' + (s.traf_quota_s || '未录入') + '</span></div>';
+h += '<div class=row><span class=lbl>本月流量</span><span>已用 ' + esc(s.traf_tx_s) + ' / 总 ' + esc(s.traf_quota_s || '未录入') + '</span></div>';
 if(s.traf_pct !== null && s.traf_pct !== undefined){
 const tp = s.traf_pct;
 const tcls = tp>=90 ? 'hot' : (tp>=70 ? 'warm' : '');
 h += '<div class=bar><i class="' + tcls + '" style="width:' + Math.min(tp, 100) + '%"></i></div>';
-h += '<div class=tnote>' + tp + '% · ' + s.traf_note + '</div>';
+h += '<div class=tnote>' + tp + '% · ' + esc(s.traf_note) + '</div>';
 }else{
 h += '<div class=bar><i style="width:0%"></i></div>';
-h += '<div class=tnote>' + s.traf_note + '</div>';
+h += '<div class=tnote>' + esc(s.traf_note) + '</div>';
 }
 }else{
 h += '<div class=row><span class=lbl>本月流量</span><span>暂无数据</span></div>';
@@ -99,15 +101,15 @@ h += '<div class=row><span class=lbl>本月流量</span><span>暂无数据</span
 if(s.cpu_load === undefined) h += '<div class=row><span class=lbl>本月流量</span><span>失联 · 暂无数据</span></div>';
 if(s.services){
 for(const svc of s.services){
-h += '<div class=row><span class=lbl>服务</span><span>' + svc.label + '：' + (svc.ok ? '运行中' : '不可达') + '</span></div>';
+h += '<div class=row><span class=lbl>服务</span><span>' + esc(svc.label) + '：' + (svc.ok ? '运行中' : '不可达') + '</span></div>';
 }
 }
-if(s.uptime) h += '<div class=row><span class=lbl>运行时长</span><span>' + s.uptime.replace('up ', '') + '</span></div>';
-if(s.detail) h += '<div class=row><span class=lbl>备注</span><span>' + s.detail + '</span></div>';
+if(s.uptime) h += '<div class=row><span class=lbl>运行时长</span><span>' + esc(s.uptime.replace('up ', '')) + '</span></div>';
+if(s.detail) h += '<div class=row><span class=lbl>备注</span><span>' + esc(s.detail) + '</span></div>';
 if(PAGE_CONFIG.controlEnabled && s.control_actions && s.control_actions.length){
 h += '<div class=btns>';
 for(const a of s.control_actions){
-h += '<button class=' + (ACTION_CLASS[a] || 'b-reset') + ' onclick="ctrl(\'' + s.id + '\',\'' + a + '\',\'' + s.name + '\')">' + (ACTION_LABELS[a] || a) + '</button>';
+h += '<button class=' + (ACTION_CLASS[a] || 'b-reset') + ' data-sid="' + esc(s.id) + '" data-act="' + esc(a) + '" data-name="' + esc(s.name) + '">' + esc(ACTION_LABELS[a] || a) + '</button>';
 }
 h += '</div>';
 }
@@ -128,6 +130,11 @@ alert(d.ok ? ('✅ ' + d.msg + '，状态页约1分钟后更新') : ('❌ ' + d.
 setTimeout(load, 3000);
 }catch(e){ alert('❌ 请求失败'); }
 }
+// 控制按钮走事件委托：服务器名/id 只进 data 属性，不再拼进 onclick 字符串
+document.getElementById('list').addEventListener('click', function(e){
+const b = e.target.closest('button[data-act]');
+if(b) ctrl(b.dataset.sid, b.dataset.act, b.dataset.name);
+});
 load();
 setInterval(load, 60000);
 document.addEventListener('visibilitychange', function(){ if(!document.hidden) load(); });

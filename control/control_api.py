@@ -23,7 +23,7 @@ import json
 import os
 import subprocess
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 ALLOWED_ACTIONS = ("start", "stop", "reset", "reboot")
@@ -47,6 +47,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             ln = int(self.headers.get("Content-Length", 0))
+            if ln > 65536:
+                self._reply(413, {"ok": False, "msg": "请求体过大"})
+                return
             body = json.loads(self.rfile.read(ln) or b"{}")
         except Exception:
             body = {}
@@ -60,7 +63,9 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "msg": "参数错误或该动作未配置"})
             return
         srv = Ctx.servers.get(server, {})
-        cmd = commands[action].format(host=srv.get("host", ""), id=server)
+        # 只替换 {host}/{id} 两个占位符：命令模板里若有其他花括号（如 awk '{print}'），
+        # 用 str.format 会直接抛异常且请求无回复
+        cmd = commands[action].replace("{host}", srv.get("host", "")).replace("{id}", server)
         try:
             r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
             if r.returncode == 0:
@@ -104,7 +109,8 @@ def main():
     listen = control.get("listen", "127.0.0.1")
     port = int(control.get("port", 8898))
     print("control api listening on %s:%d" % (listen, port))
-    HTTPServer((listen, port), Handler).serve_forever()
+    # 线程版：一条命令最长可跑 120 秒，单线程会把期间所有请求都堵死
+    ThreadingHTTPServer((listen, port), Handler).serve_forever()
     return 0
 
 

@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 # 通过一条命令取回全部原始数据，用 --- 分段，避免多次 SSH 往返
 REMOTE_CMD = (
@@ -196,38 +197,48 @@ def server_state(server, reachable):
     return "RUNNING" if reachable else "UNKNOWN"
 
 
+def collect_one(srv):
+    """采集并组装一台服务器的条目（供线程池并行调用）。"""
+    stats = get_stats(srv)
+    entry = {
+        "id": srv.get("id", srv["host"]),
+        "name": srv.get("name", srv["host"]),
+        "ip": srv["host"],
+        "loc": srv.get("location", ""),
+        "state": server_state(srv, stats is not None),
+        "reach": stats is not None,
+        "role": srv.get("role", ""),
+    }
+    if stats:
+        entry.update(stats)
+    else:
+        entry["detail"] = "SSH 不可达"
+    # 可选的 TCP 服务存活检查（如某个端口的服务是否在监听）
+    services = []
+    for chk in srv.get("checks", []):
+        if chk.get("type") == "tcp" and chk.get("port"):
+            services.append({
+                "label": chk.get("label", "port %s" % chk["port"]),
+                "ok": tcp_ok(srv["host"], int(chk["port"])),
+            })
+    if services:
+        entry["services"] = services
+    # 把允许的远程控制动作透传给前端（控制 API 是可选组件，见 control/）
+    actions = srv.get("control_actions") or []
+    if actions:
+        entry["control_actions"] = actions
+    return entry
+
+
 def collect(cfg):
-    servers = []
-    for srv in cfg.get("servers", []):
-        stats = get_stats(srv)
-        entry = {
-            "id": srv.get("id", srv["host"]),
-            "name": srv.get("name", srv["host"]),
-            "ip": srv["host"],
-            "loc": srv.get("location", ""),
-            "state": server_state(srv, stats is not None),
-            "reach": stats is not None,
-            "role": srv.get("role", ""),
-        }
-        if stats:
-            entry.update(stats)
-        else:
-            entry["detail"] = "SSH 不可达"
-        # 可选的 TCP 服务存活检查（如某个端口的服务是否在监听）
-        services = []
-        for chk in srv.get("checks", []):
-            if chk.get("type") == "tcp" and chk.get("port"):
-                services.append({
-                    "label": chk.get("label", "port %s" % chk["port"]),
-                    "ok": tcp_ok(srv["host"], int(chk["port"])),
-                })
-        if services:
-            entry["services"] = services
-        # 把允许的远程控制动作透传给前端（控制 API 是可选组件，见 control/）
-        actions = srv.get("control_actions") or []
-        if actions:
-            entry["control_actions"] = actions
-        servers.append(entry)
+    """并行采集全部服务器（单台失联最坏要等 SSH 超时+重试，串行会让 cron 互相重叠）；
+    结果按 config 中的顺序排列。"""
+    srv_list = cfg.get("servers", [])
+    if srv_list:
+        with ThreadPoolExecutor(max_workers=min(8, len(srv_list))) as ex:
+            servers = list(ex.map(collect_one, srv_list))
+    else:
+        servers = []
     offset = cfg.get("display_timezone_offset_hours")
     if offset is not None:
         updated = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + float(offset) * 3600))
@@ -244,8 +255,11 @@ def main():
         cfg = json.load(f)
     out_path = cfg.get("output_path", "status.json")
     data = collect(cfg)
-    with open(out_path, "w", encoding="utf-8") as f:
+    # 原子写：先写同目录临时文件再 rename，避免页面正好 fetch 到写一半的 status.json
+    tmp_path = out_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp_path, out_path)
     print("OK", data["updated"], "servers:", len(data["servers"]))
 
 
